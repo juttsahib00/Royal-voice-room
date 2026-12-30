@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ur-Latn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Royal Voice Room</title>
+<meta name="theme-color" content="#3a0d24"><meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#3a0d24;--card:#571737;--line:#7d2c54;--ink:#fff4ee;--dim:#e3b9c9;--gold:#ffce6b;--red:#ff7a6b;--ok:#7be0a6}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Roboto,sans-serif}
+main{max-width:560px;margin:auto;padding:16px 16px 90px}
+h1{font-size:32px;line-height:1.1;margin:12px 0}h2{font-size:20px;margin:20px 0 8px}p{margin:8px 0}
+.dim{color:var(--dim);font-size:14px}
+button,.btn{font:600 16px system-ui,Roboto,sans-serif;min-height:46px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.go{background:var(--gold);color:#3a0d24;border:0}.bad{color:var(--red)}.full{width:100%}
+button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select,textarea{font:16px system-ui,Roboto,sans-serif;width:100%;min-height:46px;padding:10px;border-radius:12px;border:1px solid var(--line);background:#2a0819;color:var(--ink)}
+label{display:block;margin:12px 0 4px}
+.card{background:var(--card);border-radius:16px;padding:14px;margin:10px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1}
+.pic{width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--line);display:grid;place-items:center;font-weight:700;font-size:21px;flex:none;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:cover}
+.seats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 6px;margin:14px 0}
+.seat{all:unset;text-align:center;font-size:13px;cursor:pointer;overflow:hidden}
+.seat .pic{margin:3px auto;width:54px;height:54px;border:2px solid var(--line)}.seat.talk .pic{border-color:var(--ok);box-shadow:0 0 0 3px #7be0a666}
+.seat span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chat{height:32vh;overflow-y:auto;background:#2a0819;border-radius:16px;padding:12px;overflow-wrap:anywhere}#chat b{color:var(--gold)}
+nav{position:fixed;bottom:0;left:0;right:0;background:#2a0819;display:flex;justify-content:center;gap:8px;padding:8px}
+nav button{flex:1;max-width:180px}nav .on{background:var(--gold);color:#3a0d24}
+#toast{position:fixed;left:16px;right:16px;top:16px;max-width:528px;margin:auto;background:var(--ink);color:#3a0d24;border-radius:12px;padding:12px;z-index:9}
+pre{white-space:pre-wrap;font-size:13px;max-height:180px;overflow:auto;background:#2a0819;padding:10px;border-radius:12px}
+</style></head><body>
+<main id="app"><h1>Royal Voice Room</h1><p>Khul raha hai…</p></main>
+<nav id="nav" hidden></nav><div id="toast" role="status" hidden></div><div id="audio"></div>
+<script type="text/plain" id="rules">rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isOwner() {
+      return signed() && exists(/databases/$(db)/documents/config/owner)
+        && get(/databases/$(db)/documents/config/owner).data.uid == me();
+    }
+    function ok() {
+      return signed() && exists(/databases/$(db)/documents/users/$(me()))
+        && get(/databases/$(db)/documents/users/$(me())).data.banned == false;
+    }
+    function profileOk() {
+      let d = request.resource.data;
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 24
+        && d.gender is string && d.gender.size() <= 10
+        && d.photo is string && d.photo.size() < 60000;
+    }
+    match /config/owner {
+      allow read: if signed();
+      allow create: if signed() && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me();
+    }
+    match /config/settings {
+      allow read: if ok();
+      allow write: if isOwner();
+    }
+    match /users/{u} {
+      allow read: if signed();
+      allow create: if signed() && u == me() && profileOk()
+        && request.resource.data.keys().hasOnly(['num','name','gender','photo','coins','diamonds','banned','created'])
+        && request.resource.data.coins == 0 && request.resource.data.diamonds == 0
+        && request.resource.data.banned == false && request.resource.data.created == request.time;
+      allow update: if isOwner() || (ok() && u == me() && profileOk()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','gender','photo']));
+    }
+    match /private/{u} {
+      allow read: if isOwner();
+      allow create, update: if signed() && u == me()
+        && request.resource.data.keys().hasOnly(['email'])
+        && request.resource.data.email == request.auth.token.email;
+    }
+    match /rooms/{r} {
+      function mod() { return signed() && (me() == r || isOwner()); }
+      function gone(u) {
+        return !exists(/databases/$(db)/documents/rooms/$(r)/members/$(u))
+          || get(/databases/$(db)/documents/rooms/$(r)/members/$(u)).data.at < request.time - duration.value(150, 's');
+      }
+      allow read: if ok();
+      allow create, update: if ok() && r == me() && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30
+        && request.resource.data.keys().hasOnly(['name','photo','created'])
+        && request.resource.data.photo is string && request.resource.data.photo.size() < 60000;
+      allow delete: if isOwner();
+      match /members/{u} {
+        allow read: if ok();
+        allow create, update: if ok() && u == me() && request.resource.data.at == request.time;
+        allow delete: if signed() && (u == me() || mod());
+      }
+      match /seats/{n} {
+        allow read: if ok();
+        allow create, update: if ok() && n in ['0','1','2','3','4','5','6','7','8','9']
+          && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me()
+          && (resource == null || resource.data.uid == me() || gone(resource.data.uid));
+        allow delete: if signed() && (resource.data.uid == me() || mod());
+      }
+      match /messages/{m} {
+        allow read: if ok();
+        allow create: if ok() && request.resource.data.uid == me() && request.resource.data.at == request.time
+          && request.resource.data.text is string && request.resource.data.text.size() <= 300;
+        allow delete: if mod();
+      }
+      match /signals/{s} {
+        allow read, delete: if signed() && resource.data.to == me();
+        allow create: if ok() && request.resource.data.from == me() && request.resource.data.sdp.size() < 20000;
+      }
+    }
+  }
+}</script>
+<script type="module">
+const V='https://www.gstatic.com/firebasejs/10.12.2/';
+const $=s=>document.querySelector(s),app=$('#app'),nav=$('#nav');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ph=s=>/^data:image\/jpeg;base64,[\w+/=]+$/.test(s||'')?s:'';
+const pic=u=>`<div class="pic">${ph(u?.photo)?`<img alt="" src="${ph(u.photo)}">`:esc((u?.name||'?')[0])}</div>`;
+let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,4500)};
+const LIVE=150e3,BEAT=60e3,CAP=15;
+let A,F,auth,db,me,prof,isOwner=false,cfg,cfgLink='',ice=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}],room=null,offs=[],userOff,newOff;
+const D=(...p)=>F.doc(db,...p),C=(...p)=>F.collection(db,...p);
+const clear=()=>{offs.forEach(f=>f());offs=[]};
+const on=(sel,f)=>{const e=$(sel);if(e)e.onclick=async()=>{e.disabled=true;try{await f()}catch(x){fail(x)}finally{e.disabled=false}}};
+
+/* ---------- Firebase config: index.html se khud uthata hai ---------- */
+function parse(t){const o={};for(const k of['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId']){const m=t.match(new RegExp('["\']?'+k+'["\']?\\s*:\\s*["\'`]([^"\'`]+)'));if(m)o[k]=m[1]}return /^AIza/.test(o.apiKey||'')&&o.projectId?o:null}
+async function getCfg(){
+  if(location.hash.startsWith('#c='))try{const c=parse(atob(location.hash.slice(3)));if(c){cfgLink=location.hash;return c}}catch{}
+  try{const r=await fetch('index.html',{cache:'no-store'});if(r.ok){const c=parse(await r.text());if(c)return c}}catch{}
+  return null}
+function askCfg(){app.innerHTML=`<h1>Aik dafa ki setting</h1><p>Firebase ka config nahi mila. Firebase, Project settings, Your apps mein se config copy kar ke yahan paste karein.</p><textarea id="ct" rows="8" aria-label="Firebase config"></textarea><p><button class="go full" id="cs">Save</button></p>`;
+  on('#cs',()=>{const c=parse($('#ct').value);if(!c)return toast('Config theek nahi. Poora copy karein.');location.hash='c='+btoa(JSON.stringify(c));location.reload()})}
+
+/* ---------- Errors ---------- */
+function fail(e){console.error(e);const c=e?.code||'',m={
+  'auth/unauthorized-domain':'Firebase > Authentication > Settings > Authorized domains mein '+location.hostname+' add karein.',
+  'auth/operation-not-allowed':'Firebase > Authentication > Sign-in method mein Google ko Enable karein.',
+  'auth/configuration-not-found':'Firebase > Authentication mein Get started dabayein, phir Google Enable karein.',
+  'auth/popup-blocked':'Browser ne login window rok di. Popup allow karein ya link Chrome mein kholein.',
+  'auth/popup-closed-by-user':'Login window band ho gayi. Dobara dabayein.','auth/cancelled-popup-request':'Dobara dabayein.',
+  'auth/network-request-failed':'Internet check karein.','resource-exhausted':'Aaj ki free limit poori ho gayi. Kal dobara chalega.','unavailable':'Internet check karein.'}[c];
+  if(c==='permission-denied'&&!prof)return setup();
+  if((c==='not-found'||(c==='unavailable'&&navigator.onLine))&&!prof)return setup();
+  toast(m||(c==='permission-denied'?'Is kaam ki ijazat nahi.':'Masla: '+(c||e?.message||e)))}
+function setup(){clear();nav.hidden=true;const u='https://console.firebase.google.com/project/'+encodeURIComponent(cfg.projectId)+'/firestore';
+  app.innerHTML=`<h1>Database ki setting baqi hai</h1><p>Yeh sirf owner ko aik dafa karna hai.</p>
+  <div class="card">1. <a class="btn" target="_blank" rel="noopener" href="${u}">Firestore kholein</a><p>Agar "Create database" likha aaye to dabayein, "Production mode" chunein.</p></div>
+  <div class="card">2. <button id="cp" class="go">Rules copy karein</button><pre id="rt"></pre></div>
+  <div class="card">3. <a class="btn" target="_blank" rel="noopener" href="${u}/rules">Rules page kholein</a><p>Purana sab mita kar yeh paste karein aur Publish dabayein.</p></div>
+  <button class="full go" id="re">Ho gaya, dobara kholein</button>`;
+  $('#rt').textContent=$('#rules').textContent;
+  on('#cp',async()=>{await navigator.clipboard.writeText($('#rules').textContent);toast('Copy ho gaya')});on('#re',()=>location.reload())}
+
+/* ---------- Login ---------- */
+function login(){clear();nav.hidden=true;app.innerHTML=`<h1>Royal Voice Room</h1><p>Apna room, 10 mic, aur doston ke saath gap shap.</p><p style="margin-top:28px"><button class="go full" id="li">Google se login karein</button></p><p class="dim">Login karne par aap ka naam, ID aur email app ke owner ko nazar aata hai.</p><p class="dim">App phone par rakhne ke liye: Chrome ke 3 dots, phir "Add to Home screen".</p>`;
+  $('#li').onclick=()=>{const p=new A.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});A.signInWithPopup(auth,p).catch(fail)}}
+async function signedIn(u){
+  me=u;prof=null;app.innerHTML='<h1>Royal Voice Room</h1><p>Khul raha hai…</p>';
+  try{
+    let o=await F.getDoc(D('config','owner'));
+    if(!o.exists()){try{await F.setDoc(D('config','owner'),{uid:me.uid})}catch(e){if(e.code!=='permission-denied')throw e}o=await F.getDoc(D('config','owner'));if(!o.exists())return setup()}
+    isOwner=o.data().uid===me.uid;
+    const s=await F.getDoc(D('users',me.uid));
+    if(!s.exists())return editProfile(true);
+    prof=s.data();await enter()
+  }catch(e){fail(e);if(!$('#rt'))app.innerHTML='<h1>Nahi khula</h1><p>Internet check kar ke page dobara kholein.</p>'}}
+async function enter(){
+  userOff?.();userOff=F.onSnapshot(D('users',me.uid),s=>{if(!s.exists())return;prof=s.data();
+    if(prof.banned){if(room)leave();clear();nav.hidden=true;app.innerHTML='<h1>Aap ka account band hai</h1><p>App ke owner se rabta karein.</p>'}
+    else if($('#bal'))$('#bal').textContent=bal()},()=>{});
+  if(prof.banned)return;
+  try{const s=(await F.getDoc(D('config','settings'))).data();if(s?.turn)ice=[...ice.slice(0,2),{urls:s.turn,username:s.user||'',credential:s.pass||''}]}catch{}
+  if(isOwner&&!newOff){let first=true;newOff=F.onSnapshot(F.query(C('users'),F.orderBy('created','desc'),F.limit(5)),s=>{if(!first)s.docChanges().forEach(c=>{if(c.type==='added'&&c.doc.id!==me.uid)toast('Nayi ID bani: '+c.doc.data().name+' ('+c.doc.data().num+')')});first=false},()=>{})}
+  home()}
+const bal=()=>isOwner?'Coins ∞   Diamonds ∞':`Coins ${prof.coins}   Diamonds ${prof.diamonds}`;
+function tabs(t){nav.hidden=false;nav.innerHTML=[['home','Rooms'],['me','Profile'],...(isOwner?[['own','Owner panel']]:[])].map(([k,n])=>`<button data-k="${k}" class="${k===t?'on':''}">${n}</button>`).join('');
+  nav.querySelectorAll('button').forEach(b=>b.onclick=()=>({home,me:()=>editProfile(false),own:panel})[b.dataset.k]())}
+
+/* ---------- Profile ---------- */
+function shrink(f){return new Promise((ok,no)=>{const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const c=document.createElement('canvas');c.width=c.height=160;const s=Math.min(i.width,i.height);c.getContext('2d').drawImage(i,(i.width-s)/2,(i.height-s)/2,s,s,0,0,160,160);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.75))};i.onerror=()=>no(new Error('Tasveer nahi khuli'));i.src=u})}
+const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return 1000000+(h>>>0)%9000000};
+function editProfile(isNew){clear();if(isNew)nav.hidden=true;else tabs('me');
+  const p=prof||{name:(me.displayName||'').slice(0,24),gender:'',photo:''};let photo=ph(p.photo);
+  app.innerHTML=`<h1>${isNew?'Apni ID banayein':'Profile'}</h1>${isNew?'':`<div class="card"><b>ID ${esc(prof.num)}</b><div id="bal">${esc(bal())}</div></div>`}
+  <div class="row"><div id="pv">${pic(p)}</div><div class="grow"><label for="pf">DP (tasveer)</label><input id="pf" type="file" accept="image/*"></div></div>
+  <label for="pn">Naam</label><input id="pn" maxlength="24" value="${esc(p.name)}">
+  <label for="pg">Gender</label><select id="pg">${['','Male','Female','Other'].map(g=>`<option value="${g}" ${g===p.gender?'selected':''}>${g||'Batana nahi chahte'}</option>`).join('')}</select>
+  <p><button class="go full" id="ps">Save</button></p>${isNew?'':'<p><button class="full" id="lo">Logout</button></p>'}`;
+  $('#pf').onchange=async e=>{try{if(e.target.files[0]){photo=await shrink(e.target.files[0]);$('#pv').innerHTML=pic({photo})}}catch(x){fail(x)}};
+  on('#lo',()=>A.signOut(auth));
+  on('#ps',async()=>{const name=$('#pn').value.trim(),gender=$('#pg').value;if(!name)return toast('Naam likhein');
+    if(isNew){await F.setDoc(D('private',me.uid),{email:me.email||''});
+      const u={num:hash(me.uid),name,gender,photo,coins:0,diamonds:0,banned:false};
+      await F.setDoc(D('users',me.uid),{...u,created:F.serverTimestamp()});prof=u;
+      await F.setDoc(D('rooms',me.uid),{name:(name+' ka room').slice(0,30),photo,created:F.serverTimestamp()});await enter()}
+    else{await F.updateDoc(D('users',me.uid),{name,gender,photo});prof={...prof,name,gender,photo};toast('Save ho gaya')}})}
+
+/* ---------- Rooms list ---------- */
+const appLink=()=>location.origin+location.pathname+cfgLink;
+async function home(){clear();tabs('home');
+  app.innerHTML=`<h1>Rooms</h1><div class="row"><button class="go grow" id="mine">Mera room kholein</button><button id="sh">Doston ko link</button><button id="rf">Refresh</button></div><div id="rl"><p class="dim">Rooms aa rahe hain…</p></div>`;
+  on('#mine',()=>join(me.uid));on('#rf',load);
+  on('#sh',async()=>{const url=appLink();if(navigator.share)try{return await navigator.share({title:'Royal Voice Room',url})}catch(e){if(e.name==='AbortError')return}await navigator.clipboard.writeText(url);toast('Link copy ho gaya')});
+  async function load(){const s=await F.getDocs(F.query(C('rooms'),F.orderBy('created','desc'),F.limit(30)));
+    const L=await Promise.all(s.docs.map(async d=>{let n=0;try{n=(await F.getCountFromServer(F.query(C('rooms',d.id,'members'),F.where('at','>',F.Timestamp.fromMillis(Date.now()-LIVE))))).data().count}catch{}return{id:d.id,n,...d.data()}}));
+    L.sort((a,b)=>b.n-a.n);const el=$('#rl');if(!el)return;
+    el.innerHTML=L.map(r=>`<div class="card row">${pic(r)}<div class="grow"><b>${esc(r.name)}</b><div class="dim">${r.n?r.n+' log andar hain':'Abhi khali hai'}</div></div><button data-r="${esc(r.id)}">Andar jayein</button></div>`).join('')||'<p>Abhi koi room nahi.</p>';
+    el.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>join(b.dataset.r).catch(fail))}
+  load().catch(fail)}
+
+/* ---------- Voice room ---------- */
+let actx;
+async function join(rid){
+  if(room)return;clear();nav.hidden=true;
+  try{actx=actx||new AudioContext;actx.resume()}catch{}
+  const rd=await F.getDoc(D('rooms',rid));
+  if(!rd.exists()){if(rid!==me.uid){toast('Yeh room ab nahi hai');return home()}await F.setDoc(D('rooms',rid),{name:(prof.name+' ka room').slice(0,30),photo:prof.photo,created:F.serverTimestamp()})}
+  const info=rd.data()||{name:prof.name+' ka room'};
+  const R=room={rid,sid:crypto.randomUUID(),members:{},seats:{},peers:{},seat:null,stream:null,muted:false,skew:0,seen:false,timers:[]};
+  const live=await F.getDocs(F.query(C('rooms',rid,'members'),F.where('at','>',F.Timestamp.fromMillis(Date.now()-LIVE))));
+  if(live.docs.filter(d=>d.id!==me.uid).length>=CAP){room=null;toast('Room bhara hua hai');return home()}
+  const mod=isOwner||rid===me.uid;
+  app.innerHTML=`<div class="row"><h1 class="grow" id="rn">${esc(info.name)}</h1><button class="bad" id="lv">Bahar</button></div>${rid===me.uid?'<button id="rnm">Room ka naam badlein</button><div id="rne" class="row" hidden><input class="grow" id="rni" maxlength="30" aria-label="Room ka naam"><button id="rns" class="go">Save</button></div>':''}
+  <div class="seats" id="seats"></div><div class="row"><button class="grow" id="mu" hidden></button><button id="dn" hidden>Mic se utrein</button></div><p class="dim" id="st"></p>
+  <div id="chat" aria-live="polite"></div><form class="row" id="cf" style="margin-top:8px"><input class="grow" id="ci" maxlength="300" placeholder="Message likhein" autocomplete="off" aria-label="Message"><button class="go">Send</button></form>
+  <h2>Room mein log</h2><div id="ml"></div>`;
+  on('#lv',()=>leave());on('#mu',mute);on('#dn',down);
+  on('#rnm',()=>{$('#rne').hidden=false;$('#rni').value=$('#rn').textContent;$('#rni').focus()});
+  on('#rns',async()=>{const n=$('#rni').value.trim();if(!n)return;await F.updateDoc(D('rooms',rid),{name:n});$('#rn').textContent=n;$('#rne').hidden=true});
+  $('#cf').onsubmit=async e=>{e.preventDefault();const i=$('#ci'),text=i.value.trim();if(!text)return;i.value='';try{await F.addDoc(C('rooms',rid,'messages'),{uid:me.uid,name:prof.name,text,at:F.serverTimestamp()})}catch(x){i.value=text;fail(x)}};
+  const beat=()=>{R.sent=Date.now();return F.setDoc(D('rooms',rid,'members',me.uid),{name:prof.name,photo:prof.photo,sid:R.sid,muted:R.muted,at:F.serverTimestamp()})};
+  R.beat=beat;
+  offs.push(F.onSnapshot(F.query(C('rooms',rid,'signals'),F.where('to','==',me.uid)),s=>s.docChanges().forEach(c=>{if(c.type!=='added')return;const d=c.doc.data();F.deleteDoc(c.doc.ref).catch(()=>{});if(room===R&&d.toSid===R.sid)R.q=(R.q||Promise.resolve()).then(()=>signal(R,d)).catch(console.error)}),fail));
+  await beat();if(room!==R)return;
+  offs.push(F.onSnapshot(C('rooms',rid,'members'),s=>{
+    R.members={};s.docs.forEach(d=>{const v=d.data({serverTimestamps:'estimate'});R.members[d.id]={...v,ms:v.at?.toMillis?.()||Date.now()};if(d.id===me.uid&&!d.metadata.hasPendingWrites&&v.sid===R.sid)R.skew=R.members[d.id].ms-R.sent});
+    const m=R.members[me.uid];
+    if(m&&m.sid===R.sid)R.seen=true;else if(R.seen&&!s.metadata.fromCache){toast(m?'Aap ne doosri jagah room khol liya':'Aap ko room se nikal diya gaya');return leave(!!m)}
+    sync(R)},fail));
+  offs.push(F.onSnapshot(C('rooms',rid,'seats'),s=>{R.seats={};s.docs.forEach(d=>R.seats[d.id]=d.data().uid);
+    if(R.seat!==null&&!R.claiming&&R.seats[R.seat]!==me.uid&&!s.metadata.hasPendingWrites){offMic(R);toast('Aap ko mic se utara gaya')}draw(R)},fail));
+  offs.push(F.onSnapshot(F.query(C('rooms',rid,'messages'),F.orderBy('at'),F.limitToLast(30)),s=>{const c=$('#chat');if(!c)return;c.innerHTML=s.docs.map(d=>`<div><b>${esc(d.data().name)}:</b> ${esc(d.data().text)}</div>`).join('')||'<span class="dim">Yahan likh kar bhi baat kar sakte hain.</span>';c.scrollTop=c.scrollHeight},fail));
+  R.timers.push(setInterval(()=>beat().catch(()=>{}),BEAT),setInterval(()=>sync(R),15e3),setInterval(()=>levels(R),250));
+  try{R.wake=await navigator.wakeLock?.request('screen')}catch{}
+  $('#seats').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const n=b.dataset.n,u=holder(R,n);
+    if(!u)up(R,n).catch(fail);else if(u===me.uid)mute().catch(fail);else if(mod)toast('Neeche list se mic band ya bahar kar sakte hain')};
+  $('#ml').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const u=b.dataset.u,ns=Object.keys(R.seats).filter(n=>R.seats[n]===u);
+    Promise.all([...ns.map(n=>F.deleteDoc(D('rooms',rid,'seats',n))),...(b.dataset.a==='kick'?[F.deleteDoc(D('rooms',rid,'members',u))]:[])]).catch(fail)};
+  R.mod=mod;draw(R)}
+const alive=(R,u)=>{const m=R.members[u];return m&&(u===me.uid||Date.now()+R.skew-m.ms<LIVE)};
+const holder=(R,n)=>alive(R,R.seats[n])?R.seats[n]:null;
+function draw(R){if(room!==R||!$('#seats'))return;
+  $('#seats').innerHTML=Array.from({length:10},(_,n)=>{const u=holder(R,n),m=u&&R.members[u];return`<button class="seat" data-n="${n}" data-u="${esc(u||'')}" aria-label="Mic ${n+1} ${m?esc(m.name):'khali'}">${m?pic(m):'<div class="pic">+</div>'}<span>${m?esc(m.name):'Mic '+(n+1)}</span>${m?.muted?'<span class="bad">Band</span>':''}</button>`}).join('');
+  const L=Object.keys(R.members).filter(u=>alive(R,u));
+  $('#ml').innerHTML=L.map(u=>`<div class="card row">${pic(R.members[u])}<b class="grow">${esc(R.members[u].name)}</b>${R.mod&&u!==me.uid?`${Object.keys(R.seats).some(n=>R.seats[n]===u)?`<button data-a="mic" data-u="${esc(u)}">Mic se utarein</button>`:''}<button class="bad" data-a="kick" data-u="${esc(u)}">Nikalein</button>`:''}</div>`).join('');
+  const s=R.seat!==null;$('#mu').hidden=$('#dn').hidden=!s;$('#mu').textContent=R.muted?'Mic kholein':'Mic band karein';$('#mu').className='grow '+(R.muted?'go':'');status(R)}
+function status(R){const e=$('#st');if(!e)return;const P=Object.values(R.peers),k=P.filter(p=>p.pc.connectionState==='connected').length,b=P.filter(p=>p.dead).length;
+  e.textContent=(R.seat===null?'Bolne ke liye khali mic dabayein. ':'')+(P.length?`Awaz juri hui: ${k}/${P.length}. `:'Abhi aap akele hain. ')+(b?'Kuch logon ka network awaz nahi jorne de raha; WiFi par try karein.':'')}
+
+async function up(R,n){if(R.claiming)return;R.claiming=true;const old=R.seat;
+  try{
+    if(!R.stream){try{R.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){return toast(e.name==='NotFoundError'?'Mic nahi mila':'Mic ki ijazat dein: Chrome mein address ke saath wale nishan se Microphone Allow karein')}}
+    if(room!==R){R.stream.getTracks().forEach(t=>t.stop());return}
+    const ref=D('rooms',R.rid,'seats',String(n));
+    const got=await F.runTransaction(db,async t=>{const s=await t.get(ref),u=s.exists()&&s.data().uid;if(u&&u!==me.uid&&alive(R,u))return false;t.set(ref,{uid:me.uid});return true});
+    if(!got){if(old===null)offMic(R);return toast('Yeh mic kisi ne le liya')}
+    R.seat=String(n);if(old!==null&&old!==R.seat)await F.deleteDoc(D('rooms',R.rid,'seats',old));
+    if(old===null)R.muted=false;tracks(R);await R.beat()
+  }catch(e){if(R.seat===null)offMic(R);throw e}finally{R.claiming=false;draw(R)}}
+function tracks(R){const t=R.stream?.getAudioTracks()[0]||null;if(t)t.enabled=!R.muted;Object.values(R.peers).forEach(p=>p.tx?.sender.replaceTrack(t).catch(()=>{}))}
+function offMic(R){R.stream?.getTracks().forEach(t=>t.stop());R.stream=null;R.mine=null;R.seat=null;R.muted=false;tracks(R);draw(R)}
+async function down(){const R=room,n=R.seat;if(n===null)return;offMic(R);await F.deleteDoc(D('rooms',R.rid,'seats',n))}
+async function mute(){const R=room;if(R.seat===null)return;R.muted=!R.muted;tracks(R);draw(R);await R.beat()}
+
+/* peers: har jore mein chhoti sid wala offer bhejta hai */
+function sync(R){if(room!==R)return;
+  for(const u in R.peers){const m=R.members[u];if(!alive(R,u)||m.sid!==R.peers[u].sid)drop(R,u)}
+  for(const u in R.members)if(u!==me.uid&&alive(R,u)&&!R.peers[u]&&R.sid<R.members[u].sid)offer(R,u,R.members[u].sid,0);
+  draw(R)}
+function drop(R,u){const p=R.peers[u];if(!p)return;delete R.peers[u];clearTimeout(p.t);p.pc.close();p.el?.remove()}
+function peer(R,u,sid,cid,tries){drop(R,u);const pc=new RTCPeerConnection({iceServers:ice}),p=R.peers[u]={pc,sid,cid,tries};
+  pc.ontrack=e=>{const s=new MediaStream([e.track]),a=p.el=document.createElement('audio');a.autoplay=true;a.srcObject=s;$('#audio').append(a);a.play().catch(()=>addEventListener('pointerdown',()=>a.play().catch(()=>{}),{once:true}));p.an=meter(s)};
+  pc.onconnectionstatechange=()=>{if(R.peers[u]!==p)return;if(pc.connectionState==='connected'){p.dead=false;p.tries=0}
+    if(pc.connectionState==='failed'){if(p.init&&p.tries<2)p.t=setTimeout(()=>{if(room===R&&R.peers[u]===p)offer(R,u,sid,p.tries+1)},2000);else p.dead=true}status(R)};
+  return p}
+const gathered=pc=>new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})});
+const send=(R,u,p,type)=>F.addDoc(C('rooms',R.rid,'signals'),{to:u,toSid:p.sid,from:me.uid,sid:R.sid,cid:p.cid,type,sdp:p.pc.localDescription.sdp});
+async function offer(R,u,sid,tries){const p=peer(R,u,sid,crypto.randomUUID(),tries);p.init=true;
+  try{p.tx=p.pc.addTransceiver('audio',{direction:'sendrecv'});p.tx.sender.replaceTrack(R.stream?.getAudioTracks()[0]||null);
+  await p.pc.setLocalDescription(await p.pc.createOffer());await gathered(p.pc);if(R.peers[u]===p)await send(R,u,p,'offer')}catch(e){if(R.peers[u]===p)console.error(e)}}
+async function signal(R,d){
+  if(d.type==='answer'){const p=R.peers[d.from];if(p&&p.cid===d.cid&&p.pc.signalingState==='have-local-offer')await p.pc.setRemoteDescription({type:'answer',sdp:d.sdp});return}
+  if(d.type!=='offer')return;
+  const p=peer(R,d.from,d.sid,d.cid,0);await p.pc.setRemoteDescription({type:'offer',sdp:d.sdp});
+  p.tx=p.pc.getTransceivers()[0];p.tx.direction='sendrecv';await p.tx.sender.replaceTrack(R.stream?.getAudioTracks()[0]||null);
+  await p.pc.setLocalDescription(await p.pc.createAnswer());await gathered(p.pc);if(R.peers[d.from]===p)await send(R,d.from,p,'answer')}
+function meter(s){try{const a=actx.createAnalyser();a.fftSize=512;actx.createMediaStreamSource(s).connect(a);return a}catch{return null}}
+const buf=new Uint8Array(512),loud=a=>{if(!a)return false;a.getByteTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v-128));return m>8};
+function levels(R){if(R.stream&&!R.mine)R.mine=meter(R.stream);document.querySelectorAll('.seat').forEach(b=>{const u=b.dataset.u;b.classList.toggle('talk',!!u&&!R.members[u]?.muted&&loud(u===me.uid?R.mine:R.peers[u]?.an))})}
+function leave(keep){const R=room;if(!R)return;room=null;clear();R.timers.forEach(clearInterval);Object.keys(R.peers).forEach(u=>drop(R,u));R.stream?.getTracks().forEach(t=>t.stop());R.wake?.release().catch(()=>{});
+  if(R.seat!==null)F.deleteDoc(D('rooms',R.rid,'seats',R.seat)).catch(()=>{});
+  if(!keep)F.deleteDoc(D('rooms',R.rid,'members',me.uid)).catch(()=>{});
+  if(auth.currentUser&&!prof?.banned)home()}
+addEventListener('pagehide',()=>{if(room)leave()});
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&room){room.beat().catch(()=>{});try{room.wake=await navigator.wakeLock?.request('screen')}catch{}}});
+
+/* ---------- Owner panel ---------- */
+function panel(){if(!isOwner)return;clear();tabs('own');let U=[],E={};
+  app.innerHTML=`<h1>Owner panel</h1><p>Aap ke paas unlimited coins aur diamonds hain. <b id="ct"></b></p><input id="q" placeholder="Naam ya ID se dhoondein" aria-label="Dhoondein"><div id="ul"></div>
+  <details class="card"><summary>Awaz ki advanced setting (TURN)</summary><p class="dim">Agar kuch logon ki awaz mobile data par na jure to TURN server ki tafseel yahan dalein.</p><input id="t1" placeholder="turn:server:port" aria-label="TURN address"><p><input id="t2" placeholder="Username" aria-label="TURN username"></p><p><input id="t3" placeholder="Password" aria-label="TURN password" autocomplete="off"></p><button id="ts">Save</button></details>`;
+  const show=()=>{const q=$('#q').value.trim().toLowerCase();$('#ct').textContent=U.length+' ID ban chuki hain.';
+    const typed={};document.querySelectorAll('#ul input').forEach(i=>typed[i.id]=i.value);
+    $('#ul').innerHTML=U.filter(u=>!q||u.name.toLowerCase().includes(q)||String(u.num).includes(q)).map(u=>`<div class="card"><div class="row">${pic(u)}<div class="grow"><b>${esc(u.name)}</b> ${u.id===me.uid?'(aap)':''}<div class="dim">ID ${esc(u.num)} ${esc(u.gender)}</div><div class="dim" style="overflow-wrap:anywhere">${esc(E[u.id]||'')}</div><div class="dim">${u.created?.toDate?esc(u.created.toDate().toLocaleString()):''}</div></div></div>
+      ${u.id===me.uid?'':`<p>Coins ${esc(u.coins)}, Diamonds ${esc(u.diamonds)}</p><div class="row"><input class="grow" style="flex-basis:100px" id="n-${esc(u.id)}" type="number" inputmode="numeric" min="1" value="${esc(typed['n-'+u.id]||'1000')}" aria-label="Kitne"><button data-a="coins" data-u="${esc(u.id)}">Coins dein</button><button data-a="diamonds" data-u="${esc(u.id)}">Diamonds dein</button><button class="bad" data-a="ban" data-u="${esc(u.id)}">${u.banned?'Ban hatayein':'Ban karein'}</button></div>`}</div>`).join('')};
+  $('#q').oninput=show;
+  offs.push(F.onSnapshot(F.query(C('users'),F.orderBy('created','desc'),F.limit(200)),s=>{U=s.docs.map(d=>({id:d.id,...d.data()}));show()},fail),
+    F.onSnapshot(F.query(C('private'),F.limit(200)),s=>{s.docs.forEach(d=>E[d.id]=d.data().email);show()},fail));
+  $('#ul').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const {a,u}=b.dataset,x=U.find(v=>v.id===u);
+    try{if(a==='ban')await F.updateDoc(D('users',u),{banned:!x.banned});
+      else{const n=Math.floor(+document.getElementById('n-'+u).value);if(!(n>0&&n<=1e12))return toast('Sahi number likhein');await F.updateDoc(D('users',u),{[a]:F.increment(n)});toast(`${x.name} ko ${n} ${a} mil gaye`)}}catch(x){fail(x)}};
+  F.getDoc(D('config','settings')).then(s=>{const v=s.data();if(v&&$('#t1')){$('#t1').value=v.turn||'';$('#t2').value=v.user||'';$('#t3').value=v.pass||''}}).catch(()=>{});
+  on('#ts',async()=>{const t=$('#t1').value.trim();if(t&&!/^turns?:/.test(t))return toast('Address turn: se shuru hona chahiye');await F.setDoc(D('config','settings'),{turn:t,user:$('#t2').value.trim(),pass:$('#t3').value.trim()});toast('Save ho gaya. App dobara kholein.')})}
+
+/* ---------- Start ---------- */
+try{
+  cfg=await getCfg();
+  if(!cfg)askCfg();
+  else{const[a,b,c]=await Promise.all(['app','auth','firestore'].map(n=>import(V+'firebase-'+n+'.js')));A=b;F=c;const fb=a.initializeApp(cfg);auth=A.getAuth(fb);db=F.getFirestore(fb);
+    A.onAuthStateChanged(auth,u=>{if(u)signedIn(u);else{if(room)leave(true);userOff?.();newOff?.();userOff=newOff=null;prof=null;isOwner=false;login()}})}
+}catch(e){console.error(e);app.innerHTML='<h1>Nahi khula</h1><p>Internet check kar ke page dobara kholein.</p>'}
+</script></body></html>
