@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Royal Voice Room</title>
+<style>
+  body{margin:0;padding:24px;background:#1b1233;color:#fff;font-family:sans-serif;text-align:center}
+  h1{color:#ffd54a}
+  input,select,button{width:100%;box-sizing:border-box;padding:14px;margin:8px 0;border:0;border-radius:10px;font-size:16px}
+  button{background:#ffd54a;color:#1b1233;font-weight:bold}
+  img{width:90px;height:90px;border-radius:50%}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>👑 Royal Voice Room</h1>
+<p id="msg"></p>
+<button id="login">گوگل سے لاگ اِن کریں</button>
+
+<div id="profile" hidden>
+  <img id="photo" alt="">
+  <p>💎 ڈائمنڈ: <span id="diamonds">0</span></p>
+  <input id="name" placeholder="آپ کا نام" maxlength="30">
+  <select id="gender">
+    <option value="">جینڈر چنیں</option>
+    <option value="male">مرد</option>
+    <option value="female">عورت</option>
+  </select>
+  <button id="save">محفوظ کریں</button>
+  <button id="logout">لاگ آؤٹ</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, updateDoc, runTransaction } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyAM-EZyxSTtzsH11UfMfJU6rymigXGC8bs",
+  authDomain: "royalvoiceroom.firebaseapp.com",
+  projectId: "royalvoiceroom",
+  storageBucket: "royalvoiceroom.firebasestorage.app",
+  messagingSenderId: "850376168986",
+  appId: "1:850376168986:web:578f4aa26c9c5afee023a3"
+});
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+
+$("login").onclick = () =>
+  signInWithPopup(auth, new GoogleAuthProvider()).catch(e => say("لاگ اِن نہیں ہوا: " + e.code));
+$("logout").onclick = () => signOut(auth);
+
+async function join(user) {
+  const listRef = doc(db, "meta", "members");
+  const userRef = doc(db, "users", user.uid);
+  await runTransaction(db, async tx => {
+    const list = await tx.get(listRef);
+    const mine = await tx.get(userRef);
+    const uids = list.exists() ? list.data().uids : [];
+    if (!uids.includes(user.uid)) {
+      if (uids.length >= 5) throw new Error("full");
+      tx.set(listRef, { uids: [...uids, user.uid] });
+    }
+    if (!mine.exists()) {
+      tx.set(userRef, { name: user.displayName || "", gender: "", email: user.email, photo: user.photoURL || "", diamonds: 0 });
+    }
+  });
+  return (await getDoc(userRef)).data();
+}
+
+onAuthStateChanged(auth, async user => {
+  $("profile").hidden = true;
+  $("login").hidden = !!user;
+  if (!user) return;
+  say("انتظار کریں...");
+  try {
+    const data = await join(user);
+    $("photo").src = data.photo;
+    $("name").value = data.name;
+    $("gender").value = data.gender;
+    $("diamonds").textContent = data.diamonds;
+    $("profile").hidden = false;
+    say("خوش آمدید!");
+  } catch (e) {
+    await signOut(auth);
+    say(e.message === "full" ? "معذرت، پانچ ممبر پورے ہو چکے ہیں۔" : "مسئلہ: " + e.message);
+  }
+});
+
+$("save").onclick = async () => {
+  try {
+    await updateDoc(doc(db, "users", auth.currentUser.uid), { name: $("name").value.trim(), gender: $("gender").value });
+    say("محفوظ ہو گیا ✅");
+  } catch (e) {
+    say("محفوظ نہیں ہوا: " + e.code);
+  }
+};
+</script>
+</body>
+</html>
