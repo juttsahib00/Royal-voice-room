@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ur-Latn"><head><meta charset="utf-8"><meta name="rvb" content="20261231183639">
+<html lang="ur-Latn"><head><meta charset="utf-8"><meta name="rvb" content="20261231185417">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Royal Voice Ludo</title>
 <link rel="manifest" href="app.json">
@@ -1972,7 +1972,7 @@ service cloud.firestore {
 const OWNER_APP=false;
 const V='https://www.gstatic.com/firebasejs/10.12.2/';
 /* har nayi file ka BUILD alag hota hai */
-const BUILD='20261231183639';
+const BUILD='20261231185417';
 async function newVersion(){if(document.getElementById('upd'))return;try{
   const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
   const rd=r.body.getReader(),td=new TextDecoder();let h='',v;while(!v&&h.length<4000){const c=await rd.read();if(c.done)break;h+=td.decode(c.value,{stream:true});v=h.match(/name="rvb" content="(\d{14})"/)?.[1]}rd.cancel().catch(()=>{});if(!v||v<=BUILD)return;
@@ -2139,7 +2139,7 @@ function packArt(i){const c=(x,y,r=15)=>`<g transform="translate(${x} ${y})"><el
   const chest=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M-36-8v-14q0-18 36-18t36 18v14z" fill="url(#kr)" stroke="url(#kg)" stroke-width="5"/>${[-24,-10,4,18,28].map((q,j)=>c(q,-7-(j%2)*6,11)).join('')}<rect x="-38" y="-4" width="76" height="34" rx="4" fill="url(#kr)" stroke="url(#kg)" stroke-width="5"/><rect x="-7" y="-4" width="14" height="17" rx="3" fill="url(#kg)"/><circle cy="4" r="3" fill="#7a3d00"/></g>`;
   const a=[c(46,62,18)+c(70,54,18)+c(60,70,18),stack(42,74,4)+stack(72,72,7)+c(58,82),sack(60,62,1.05)+c(28,86)+c(92,86),sack(40,62,.85)+sack(78,66,1)+stack(30,88,3)+c(98,90),chest(60,62,1.15)+c(26,92)+c(94,92)+c(76,96),sack(86,48,.8)+chest(52,62,1.1)+stack(100,88,5)+c(26,94)+c(72,96)];
   return `<svg viewBox="0 0 120 110" aria-hidden="true">${a[i]}<path d="M96 14l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM20 30l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#fff"/></svg>`}
-async function coinShop(tab='coins'){if(!isOwner){return void(prof.red===true?buy():toSellers())}const dm=tab==='diamonds';$('#cs')?.remove();const o=document.createElement('div');o.id='cs';const n2=v=>isOwner?'∞':Number(v||0).toLocaleString('en');
+async function coinShop(tab='coins'){const dm=tab==='diamonds';$('#cs')?.remove();const o=document.createElement('div');o.id='cs';const n2=v=>isOwner?'∞':Number(v||0).toLocaleString('en');
   o.innerHTML=`<svg width="0" height="0" style="position:absolute"><defs><radialGradient id="kg" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#fff9c4"/><stop offset=".55" stop-color="#ffc21a"/><stop offset="1" stop-color="#b86e00"/></radialGradient><radialGradient id="ks" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#ffe9b8"/><stop offset=".6" stop-color="#d39a4a"/><stop offset="1" stop-color="#8a5a1c"/></radialGradient><linearGradient id="kr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4b4b"/><stop offset="1" stop-color="#7c0f16"/></linearGradient></defs></svg>
   <div class="csw"><div class="cstop"><div class="ycur">${I3('coin')}<span>${n2(prof.coins)}</span></div><div class="ycur">${I3('gem')}<span>${n2(prof.diamonds)}</span></div><button id="csx" aria-label="Close">✕</button></div>
   <div class="cstabs"><button data-t="coins" class="${dm?'':'on'}">${I3('coin')}Coins</button><button data-t="diamonds" class="${dm?'on':''}">${I3('gem')}Diamonds</button></div>
@@ -2149,7 +2149,7 @@ async function coinShop(tab='coins'){if(!isOwner){return void(prof.red===true?bu
   if(dm){o.className='ds21';o.innerHTML=ds21(prof)}else{o.className='ds21 ds22';o.innerHTML=cs22(prof)}
   document.body.append(o);if(dm)dsWire(o);o.querySelector('#csx').onclick=()=>{dsk=0;o.remove()};o.querySelectorAll('.cstabs button,.dtabs button').forEach(b=>b.onclick=()=>coinShop(b.dataset.t));
   const n=await wa97();
-  o.querySelectorAll('.cspk').forEach(a=>{const v=+a.dataset.v,what=dm?'diamonds':'coins',rs=(v/(dm?5:10)).toLocaleString('en'),want=`Hello, I want ${v.toLocaleString('en')} ${what} (Rs ${rs}). My ID ${prof.num}, name ${prof.name}`;if(!isOwner){a.onclick=x=>{x.preventDefault();sellers(want,n?`https://wa.me/${n}?text=${encodeURIComponent(want)}`:'').catch(fail)};return}if(isOwner)a.onclick=()=>toast('You have unlimited '+what);else if(!n)a.onclick=()=>toast('The owner has not added a WhatsApp number yet');else{a.target='_blank';a.rel='noopener';a.href=`https://wa.me/${n}?text=${encodeURIComponent(`Hello, I want ${v.toLocaleString('en')} ${what} (Rs ${rs}). My ID ${prof.num}, name ${prof.name}`)}`}});
+  o.querySelectorAll('.cspk').forEach(a=>{const v=+a.dataset.v,what=dm?'diamonds':'coins',rs=(v/(dm?5:10)).toLocaleString('en'),want=`Hello, I want ${v.toLocaleString('en')} ${what} (Rs ${rs}). My ID ${prof.num}, name ${prof.name}`;if(!isOwner){if(prof.red!==true)a.onclick=x=>{x.preventDefault();toSellers()};else if(n){a.target='_blank';a.rel='noopener';a.href=`https://wa.me/${n}?text=${encodeURIComponent(want)}`}else a.onclick=()=>toast('The owner has not added a WhatsApp number yet');return}if(isOwner)a.onclick=()=>toast('You have unlimited '+what);else if(!n)a.onclick=()=>toast('The owner has not added a WhatsApp number yet');else{a.target='_blank';a.rel='noopener';a.href=`https://wa.me/${n}?text=${encodeURIComponent(`Hello, I want ${v.toLocaleString('en')} ${what} (Rs ${rs}). My ID ${prof.num}, name ${prof.name}`)}`}});
 }
 function amt23(v){return Number(v||0).toLocaleString("en")}
 /* a photo for chat keeps its whole shape (a payment screenshot must stay readable) and stays under the database limit */
@@ -2196,7 +2196,7 @@ async function sellers(want,wa){$('#cs')?.remove();document.querySelector('.shee
 function sellFab(){$('#sfab')?.remove();const b=document.createElement('button');b.id='sfab';b.type='button';b.className='sell23';b.innerHTML='✔ Official<br>Seller';b.onclick=()=>sellers().catch(fail);($('.hm23')||document.body).append(b)}
 const toSellers=()=>{if(room&&!room.mini)keepRoom(room);$('#cs')?.remove();unsheet();return sellers().catch(fail)};
 const wa97=async()=>{let n='';try{n=(await F.getDoc(D('config','wa'))).data()?.whatsapp||''}catch{}return n.replace(/\D/g,'')};
-async function buy(){if(!isOwner&&prof.red!==true)return toSellers();const n=await wa97();if(!n)return toast('The owner has not added a WhatsApp number yet');
+async function buy(){if(!isOwner&&prof.red!==true)return coinShop('diamonds');const n=await wa97();if(!n)return toast('The owner has not added a WhatsApp number yet');
   sheet(`<h2 style="margin-top:0">Get Coins or Diamonds</h2><p>Message the owner on WhatsApp. Give your ID <b>${esc(prof.num)}</b> and the owner will add them to it.</p><p><a class="btn go full" style="display:block;text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent('Hello, I want coins/diamonds. My ID '+prof.num+', name '+prof.name)}">Open WhatsApp</a></p>`)}
 function settings(){const e=sheet(`<h2 style="margin-top:0">Settings</h2><label class="row"><input type="checkbox" id="s1" style="width:24px;min-height:24px" ${SET.low?'checked':''}><span class="grow">Light animations (for older phones)</span></label><label class="row"><input type="checkbox" id="s2" style="width:24px;min-height:24px" ${SET.mute?'checked':''}><span class="grow">Turn off gift animations</span></label><label class="row"><input type="checkbox" id="s3" style="width:24px;min-height:24px" ${prof.dm==='friends'?'checked':''}><span class="grow">Only friends can message me</span></label><h2>Blocked people</h2><div id="bk2"><p class="dim">Checking…</p></div><h2>Account</h2><p><button class="full" id="so">Logout</button></p>${isOwner?'':'<p><button class="full bad" id="da">Delete account forever</button></p>'}`);
   $('#s1').onchange=x=>{SET.low=x.target.checked;saveSet()};$('#s2').onchange=x=>{SET.mute=x.target.checked;saveSet()};
